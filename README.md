@@ -51,8 +51,12 @@
       下载地址
     </a>
     <span> • </span>
+    <a href="FORK_CHANGELOG.md">
+      本分支版本改动历史
+    </a>
+    <span> • </span>
     <a href="CHANGE_LOG.md">
-      更新日志
+      上游更新日志
     </a>
     <span> • </span>
     <a href="https://github.com/hiroi-sora/Umi-OCR/issues">
