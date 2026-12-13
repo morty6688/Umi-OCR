@@ -30,11 +30,11 @@ TabPage {
 
     // 截图完毕
     function screenshotEnd(clipID) {
-        popMainWindow()
         if(!clipID) { // 截图取消
             tabPage.callPy("ocrImgID", undefined, undefined)
             return
         }
+        popMainWindow()
         const configDict = configsComp.getValueDict()
         tabPage.callPy("ocrImgID", clipID, configDict)
         qmlapp.tab.showTabPageObj(tabPage) // 切换标签页
