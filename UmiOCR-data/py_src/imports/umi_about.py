@@ -68,6 +68,8 @@ def init(app_path=""):
         return False
     # 完整版本号
     v = f'{u["version"]["major"]}.{u["version"]["minor"]}.{u["version"]["patch"]}'
+    if "revision" in u["version"]:
+        v += f'.{u["version"]["revision"]}'
     if u["version"]["prerelease"]:
         v += f'-{u["version"]["prerelease"]}.{u["version"]["prereleaseNumber"]}'
     u["version"]["string"] = v

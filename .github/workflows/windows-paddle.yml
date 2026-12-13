@@ -33,11 +33,16 @@ jobs:
           foreach ($part in 'main.py','about.json','Help 帮助.txt','i18n','py_src','qt_res') {
             Copy-Item "UmiOCR-data/$part" $data -Recurse
           }
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+)\.(\d+)\.(\d+)$') {
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$') {
             $about = Get-Content "$data/about.json" -Raw | ConvertFrom-Json
             $about.version.major = [int]$Matches[1]
             $about.version.minor = [int]$Matches[2]
             $about.version.patch = [int]$Matches[3]
+            if ($Matches.ContainsKey(4)) {
+              $about.version | Add-Member -NotePropertyName revision -NotePropertyValue ([int]$Matches[4]) -Force
+            } else {
+              $about.version.PSObject.Properties.Remove('revision')
+            }
             $about | ConvertTo-Json -Depth 32 | Set-Content "$data/about.json" -Encoding utf8NoBOM
           }
           $plugin = "$data/plugins/win7_x64_PaddleOCR-json"
@@ -52,6 +57,7 @@ jobs:
           }
 
       - uses: actions/upload-artifact@v7
+        id: upload
         with:
           name: Umi-OCR-Paddle-win-x64
           path: Umi-OCR_Paddle_v2.1.5/
