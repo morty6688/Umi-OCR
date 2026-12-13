@@ -1,0 +1,95 @@
+name: Windows Paddle portable
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Assemble and verify portable app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/hiroi-sora/Umi-OCR/releases/download/v2.1.5/Umi-OCR_Paddle_v2.1.5.7z.exe'
+          $hash = 'abe00248d6e68dda75029739751ad7258f0ecc14d720b19240a844f5341859b2'
+          Invoke-WebRequest $url -OutFile paddle.7z -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash paddle.7z).Hash -ne $hash) { throw 'Paddle archive checksum mismatch' }
+          $root = 'Umi-OCR_Paddle_v2.1.5'
+          $data = "$root/UmiOCR-data"
+          7z x paddle.7z -y "$root/Umi-OCR.exe" "$data/runtime/*" "$data/site-packages/*" "$data/plugins/*" | Out-Null
+          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          Copy-Item LICENSE $root
+          foreach ($part in 'main.py','about.json','Help 帮助.txt','i18n','py_src','qt_res') {
+            Copy-Item "UmiOCR-data/$part" $data -Recurse
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+)\.(\d+)\.(\d+)$') {
+            $about = Get-Content "$data/about.json" -Raw | ConvertFrom-Json
+            $about.version.major = [int]$Matches[1]
+            $about.version.minor = [int]$Matches[2]
+            $about.version.patch = [int]$Matches[3]
+            $about | ConvertTo-Json -Depth 32 | Set-Content "$data/about.json" -Encoding utf8NoBOM
+          }
+          $plugin = "$data/plugins/win7_x64_PaddleOCR-json"
+          foreach ($file in "$root/Umi-OCR.exe","$data/runtime/python.exe","$data/site-packages/PySide2/QtCore.pyd","$plugin/PaddleOCR-json.exe","$data/qt_res/qml/Main.qml") {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
+          }
+          $configs = Get-Content "$plugin/models/configs.txt" -Encoding utf8
+          if ($configs.Count -lt 6) { throw 'Incomplete model list' }
+          foreach ($line in $configs) {
+            $config = ($line -split '\s+')[0]
+            if (!(Test-Path "$plugin/models/$config")) { throw "Missing $config" }
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Umi-OCR-Paddle-win-x64
+          path: Umi-OCR_Paddle_v2.1.5/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Publish the verified ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package.outputs.artifact_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          zip="Umi-OCR_Paddle_${tag//\//-}.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$zip"
+          unzip -tq "$zip"
+
+          # The fork started at this commit, before its first release.
+          previous=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+          base=${previous:-83173efc4f4453b41223ea96d63d44534bf0505c}
+          {
+            echo '## 更新内容'
+            git log --no-merges --format='- %s (%h)' "$base..HEAD"
+            echo
+            echo "**Full Changelog**: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$base...$tag"
+          } > notes.md
+          gh release create "$tag" "$zip" --verify-tag --title "Umi-OCR Paddle $tag" --notes-file notes.md
